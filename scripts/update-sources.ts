@@ -31,6 +31,18 @@ const today = new Date().toISOString().slice(0, 10)
 
 const { values } = parseArgs({ options: { check: { type: 'boolean', default: false } } })
 
+const rejectPage = (url: string, type: string, page: string): never => {
+  if (values.check && page.includes('Portal fechado')) {
+    console.log('official portal is closed by Receita Federal: nothing to check')
+    process.exit(0)
+  }
+  throw new Error(
+    `${url} answered ${type || 'no content-type'} instead of JSON. Seen on GitHub runners ` +
+      'since V0066 while the same call works from a Brazilian IP: run ' +
+      '`pnpm sources:update` from a Brazilian network and commit data/sources/<version>.',
+  )
+}
+
 /**
  * Repete só rede, timeout, 5xx e 429; 4xx é pedido errado e para na hora. A resposta passa pelo
  * schema antes de ir para o disco: mudança de contrato da API para aqui, não depois em `loadTable`.
@@ -46,13 +58,7 @@ const json = async <T>(url: string, schema: Schema<T>): Promise<T> => {
     })
     if (r?.ok) {
       const type = r.headers.get('content-type') ?? ''
-      if (!type.includes('json')) {
-        throw new Error(
-          `${url} answered ${type || 'no content-type'} instead of JSON. Seen on GitHub runners ` +
-            'since V0066 while the same call works from a Brazilian IP: run ' +
-            '`pnpm sources:update` from a Brazilian network and commit data/sources/<version>.',
-        )
-      }
+      if (!type.includes('json')) rejectPage(url, type, await r.text())
       return checkResponse(url, schema, await r.json())
     }
     if (r && r.status < 500 && r.status !== 429) {
